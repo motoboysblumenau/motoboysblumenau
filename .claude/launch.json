@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "sistema",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--prefix", "_source"],
+      "port": 5180
+    },
+    {
+      "name": "site-completo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["_source/scripts/serve-root.mjs"],
+      "port": 5190
+    }
+  ]
+}

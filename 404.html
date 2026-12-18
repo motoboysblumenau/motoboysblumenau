@@ -8,6 +8,19 @@
   <link rel="icon" href="/favicon.png">
   <link rel="stylesheet" href="/assets/index-portal.css">
   <link rel="stylesheet" href="/assets/home-fundo.css">
+  <script>
+    /* Rastreio e Admin são páginas novas (pastas /rastreio e /admin): os links do site antigo abrem a página inteira. */
+    (function () {
+      function nova(u) {
+        try { var p = new URL(u, location.href).pathname; if (/^\/(rastreio|admin)(\/|$)/.test(p)) { location.assign(p.replace(/\/?$/, '/')); return true; } } catch (e) {}
+        return false;
+      }
+      ['pushState', 'replaceState'].forEach(function (k) {
+        var original = history[k];
+        history[k] = function (s, t, u) { if (u && nova(u)) return; return original.apply(this, arguments); };
+      });
+    })();
+  </script>
   <script type="module" src="/assets/index-portal-express-mapa.js"></script>
 </head>
 <body><div id="root"></div></body>

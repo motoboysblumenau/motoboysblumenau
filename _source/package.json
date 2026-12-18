@@ -1,0 +1,23 @@
+{
+  "name": "motoboys-blumenau-sistema",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build:site": "node scripts/clean-site.mjs && vite build",
+    "build:app": "vite build --config vite.app.config.js",
+    "build": "npm run build:site && npm run build:app"
+  },
+  "dependencies": {
+    "@fontsource/bangers": "^5.1.0",
+    "@fontsource/inter": "^5.1.0",
+    "firebase": "^12.13.0",
+    "maplibre-gl": "^5.6.0",
+    "preact": "^10.26.0"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.1",
+    "vite": "^6.3.0"
+  }
+}
