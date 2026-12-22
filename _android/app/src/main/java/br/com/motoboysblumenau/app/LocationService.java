@@ -42,6 +42,8 @@ import org.json.JSONObject;
 public final class LocationService extends Service implements LocationListener {
     private static final String CHANNEL = "rastreio";
     private static final int NOTIFICATION_ID = 7;
+    private static final String ALERT_CHANNEL = "chegada";
+    private static final int ALERT_ID = 8;
     private static final String PREFS = "mb_tracking";
     private static final long MIN_INTERVAL_MS = 10_000;
 
@@ -50,6 +52,8 @@ public final class LocationService extends Service implements LocationListener {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private LocationManager locationManager;
     private JSONObject config;
+    private JSONObject arrival;
+    private String alertedId;
     private String idToken;
     private long idTokenExpiresAt;
     private long lastSentAt;
@@ -64,12 +68,29 @@ public final class LocationService extends Service implements LocationListener {
 
     public static void stop(Context ctx) {
         ctx.getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("config").apply();
-        ctx.stopService(new Intent(ctx, LocationService.class));
+        refresh(ctx);
+    }
+
+    /** Aviso de chegada (aba Fixo): {id, lat, lng, radius, title, text}. Vazio desliga. */
+    public static void setArrival(Context ctx, String json) {
+        SharedPreferences.Editor e = ctx.getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+        if (json == null || json.isEmpty()) e.remove("arrival"); else e.putString("arrival", json);
+        e.apply();
+        refresh(ctx);
+    }
+
+    private static boolean hasWork(Context ctx) {
+        SharedPreferences p = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
+        return p.getString("config", null) != null || p.getString("arrival", null) != null;
+    }
+
+    private static void refresh(Context ctx) {
+        if (hasWork(ctx)) ContextCompat.startForegroundService(ctx, new Intent(ctx, LocationService.class));
+        else ctx.stopService(new Intent(ctx, LocationService.class));
     }
 
     public static void resumeIfConfigured(Context ctx) {
-        String json = ctx.getSharedPreferences(PREFS, MODE_PRIVATE).getString("config", null);
-        if (json != null && !running) {
+        if (hasWork(ctx) && !running) {
             ContextCompat.startForegroundService(ctx, new Intent(ctx, LocationService.class));
         }
     }
@@ -82,8 +103,16 @@ public final class LocationService extends Service implements LocationListener {
         } catch (Exception e) {
             config = new JSONObject();
         }
-        if (config.optJSONArray("tokens") == null || config.optJSONArray("tokens").length() == 0) {
+        try {
+            String a = prefs.getString("arrival", null);
+            arrival = a == null ? null : new JSONObject(a);
+        } catch (Exception e) {
+            arrival = null;
+        }
+        if (tokenCount() == 0 && arrival == null) {
+            startInForeground(); // o Android exige isso antes de parar
             stopSelf();
+            running = false;
             return START_NOT_STICKY;
         }
         idToken = null;
@@ -102,11 +131,14 @@ public final class LocationService extends Service implements LocationListener {
         }
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
-        int count = config.optJSONArray("tokens").length();
+        int count = tokenCount();
+        String title = count > 0 ? "Rastreio ao vivo ligado" : "Fixo: entrega em andamento";
+        String text = count == 0 ? "Vou te avisar quando chegar no cliente"
+            : count == 1 ? "O cliente está vendo sua localização" : count + " clientes estão vendo sua localização";
         Notification n = new Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("Rastreio ao vivo ligado")
-            .setContentText(count == 1 ? "O cliente está vendo sua localização" : count + " clientes estão vendo sua localização")
+            .setContentTitle(title)
+            .setContentText(text)
             .setOngoing(true)
             .setContentIntent(pi)
             .build();
@@ -133,8 +165,54 @@ public final class LocationService extends Service implements LocationListener {
         } catch (SecurityException ignored) { }
     }
 
+    private int tokenCount() {
+        JSONArray t = config == null ? null : config.optJSONArray("tokens");
+        return t == null ? 0 : t.length();
+    }
+
+    /** Notificação bem chamativa ao chegar perto do cliente (aparece por cima do Maps/Waze). */
+    private void checkArrival(Location loc) {
+        if (arrival == null) return;
+        String id = arrival.optString("id");
+        if (id.equals(alertedId)) return;
+        double radius = arrival.optDouble("radius", 150);
+        JSONArray pts = arrival.optJSONArray("points");
+        if (pts == null) return;
+        boolean inside = false;
+        float[] d = new float[1];
+        for (int i = 0; i < pts.length() && !inside; i++) {
+            JSONArray p = pts.optJSONArray(i);
+            if (p == null) continue;
+            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(), p.optDouble(0), p.optDouble(1), d);
+            inside = d[0] <= radius;
+        }
+        if (!inside) return;
+        alertedId = id;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        NotificationChannel ch = new NotificationChannel(ALERT_CHANNEL, "Chegada no cliente", NotificationManager.IMPORTANCE_HIGH);
+        ch.setDescription("Aviso bem visível quando você chega no cliente (aba Fixo)");
+        ch.enableVibration(true);
+        ch.setVibrationPattern(new long[] {0, 600, 250, 600, 250, 900});
+        nm.createNotificationChannel(ch);
+        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pi = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE);
+        String text = arrival.optString("text");
+        Notification n = new Notification.Builder(this, ALERT_CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle(arrival.optString("title", "Chegando no cliente"))
+            .setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text))
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build();
+        nm.notify(ALERT_ID, n);
+    }
+
     @Override
     public void onLocationChanged(Location location) {
+        checkArrival(location);
+        if (tokenCount() == 0) return;
         long now = System.currentTimeMillis();
         if (now - lastSentAt < MIN_INTERVAL_MS) return;
         lastSentAt = now;

@@ -227,6 +227,12 @@ public final class MainActivity extends Activity {
         cameraPhoto = null;
     }
 
+    private void ocrDone(String id, String text, String error) {
+        String js = "window.__mbOcrDone && window.__mbOcrDone(" + org.json.JSONObject.quote(id) + ","
+            + org.json.JSONObject.quote(text == null ? "" : text) + "," + org.json.JSONObject.quote(error == null ? "" : error) + ")";
+        runOnUiThread(() -> browser.evaluateJavascript(js, null));
+    }
+
     /* ---------- Ponte JavaScript → Android ---------- */
 
     private final class Bridge {
@@ -247,6 +253,67 @@ public final class MainActivity extends Activity {
                 } catch (ActivityNotFoundException e) {
                     openExternal(Uri.parse("https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + coords));
                 }
+            });
+        }
+
+        /** Abre o GPS pelo endereço escrito (o Google acha o número da casa melhor que coordenadas aproximadas). */
+        @JavascriptInterface
+        public void openNavigationQuery(String query, String app) {
+            runOnUiThread(() -> {
+                String q = Uri.encode(query);
+                Intent intent;
+                if ("waze".equals(app)) {
+                    intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?q=" + q + "&navigate=yes"));
+                    intent.setPackage("com.waze");
+                } else {
+                    intent = new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + q + "&mode=d"));
+                    intent.setPackage("com.google.android.apps.maps");
+                }
+                try {
+                    startActivity(intent);
+                } catch (ActivityNotFoundException e) {
+                    openExternal(Uri.parse("https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + q));
+                }
+            });
+        }
+
+        /** Lê o texto de uma foto (comanda) com o ML Kit, dentro do celular. Responde em window.__mbOcrDone(id, texto, erro). */
+        @JavascriptInterface
+        public void recognizeText(String dataUrl, String id) {
+            try {
+                String b64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
+                byte[] bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (bmp == null) { ocrDone(id, "", "Foto inválida"); return; }
+                com.google.mlkit.vision.common.InputImage image = com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0);
+                com.google.mlkit.vision.text.TextRecognizer recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(
+                    com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+                recognizer.process(image)
+                    .addOnSuccessListener(text -> ocrDone(id, text.getText(), ""))
+                    .addOnFailureListener(e -> ocrDone(id, "", String.valueOf(e.getMessage())))
+                    .addOnCompleteListener(t -> recognizer.close());
+            } catch (Throwable e) {
+                ocrDone(id, "", String.valueOf(e.getMessage()));
+            }
+        }
+
+        @JavascriptInterface
+        public void vibrate(String pattern) {
+            try {
+                String[] parts = pattern.split(",");
+                long[] p = new long[parts.length + 1];
+                for (int i = 0; i < parts.length; i++) p[i + 1] = Long.parseLong(parts[i].trim());
+                android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v != null) v.vibrate(android.os.VibrationEffect.createWaveform(p, -1));
+            } catch (Exception ignored) { }
+        }
+
+        /** Aviso de chegada no cliente (funciona com o Maps/Waze aberto por cima). json vazio desliga. */
+        @JavascriptInterface
+        public void setArrivalAlert(String json) {
+            runOnUiThread(() -> {
+                if (json != null && !json.isEmpty() && !hasLocationPermission()) askPermissions();
+                LocationService.setArrival(MainActivity.this, json);
             });
         }
 

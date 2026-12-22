@@ -19,10 +19,12 @@ robocopy "$repo\_android" $work /MIR /XD build .gradle /XF *.apk build-apk.ps1 /
 Set-Content -LiteralPath "$work\local.properties" -Value ("sdk.dir=" + ($env:ANDROID_HOME -replace '\\', '\\\\')) -Encoding ascii
 
 Write-Output '3/3 Compilando APK (Gradle)...'
-& "$tools\gradle\bin\gradle.bat" -p $work assembleDebug --no-daemon -q
+# Apaga o APK anterior: a montagem incremental do Android deixa espaço morto e o arquivo cresce à toa.
+$apk = "$work\app\build\outputs\apk\debug\app-debug.apk"
+Remove-Item -LiteralPath $apk -Force -ErrorAction SilentlyContinue
+& "$tools\gradle\bin\gradle.bat" -p $work assembleDebug --no-daemon -q --rerun-tasks
 if ($LASTEXITCODE) { throw "Gradle falhou ($LASTEXITCODE)" }
 
-$apk = "$work\app\build\outputs\apk\debug\app-debug.apk"
 $out = "$repo\_android\Motoboys-Blumenau.apk"
 Copy-Item -LiteralPath $apk -Destination $out -Force
 Write-Output ("APK pronto: $out (" + [math]::Round((Get-Item -LiteralPath $out).Length / 1MB, 1) + ' MB)')

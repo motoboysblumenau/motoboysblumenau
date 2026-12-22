@@ -24,6 +24,50 @@ export function openGps(point, label) {
   window.open(url, '_blank');
 }
 
+// GPS pelo endereço escrito (o Google/Waze acham o número da casa melhor).
+export function openGpsQuery(query, point) {
+  const app = navApp();
+  if (N?.openNavigationQuery) { N.openNavigationQuery(query, app); return; }
+  if (!query && point) { openGps(point); return; }
+  const q = encodeURIComponent(query);
+  window.open(app === 'waze' ? `https://waze.com/ul?q=${q}&navigate=yes` : `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${q}`, '_blank');
+}
+
+export function vibrate(pattern = [400, 200, 400]) {
+  try {
+    if (N?.vibrate) N.vibrate(pattern.join(','));
+    else navigator.vibrate?.(pattern);
+  } catch { /* sem vibração */ }
+}
+
+// Lê o texto de uma foto. No APK usa o ML Kit (dentro do celular). No navegador não há leitor.
+export const canReadText = !!N?.recognizeText;
+const ocrWaiting = new Map();
+if (typeof window !== 'undefined') {
+  window.__mbOcrDone = (id, text, error) => {
+    const p = ocrWaiting.get(id);
+    ocrWaiting.delete(id);
+    if (!p) return;
+    if (error) p.reject(new Error(error)); else p.resolve(text || '');
+  };
+}
+export function readText(dataUrl) {
+  if (!canReadText) return Promise.reject(new Error('Leitura automática só funciona no app do celular'));
+  return new Promise((resolve, reject) => {
+    const id = `ocr${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+    ocrWaiting.set(id, { resolve, reject });
+    setTimeout(() => { if (ocrWaiting.delete(id)) reject(new Error('A leitura demorou demais')); }, 20000);
+    N.recognizeText(dataUrl, id);
+  });
+}
+
+// Aviso de chegada no cliente (aba Fixo). No APK vira notificação que aparece por cima do Maps/Waze.
+// arrival: { id, points: [[lat,lng]...], radius, title, text } ou null para desligar.
+// Com o app aberto, a própria aba Fixo detecta a chegada pela posição.
+export function setArrivalAlert(arrival) {
+  try { N?.setArrivalAlert?.(arrival ? JSON.stringify(arrival) : ''); } catch { /* sem nativo */ }
+}
+
 export async function share({ title, text, url }) {
   const full = `${text}\n${url}`;
   if (N) { N.share(full); return; }

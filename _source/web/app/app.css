@@ -33,7 +33,7 @@ html, body { overflow-x: hidden; }
 }
 
 .bottomnav {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 14; display: grid; grid-template-columns: repeat(4, 1fr);
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 14; display: grid; grid-template-columns: repeat(5, 1fr);
   height: 68px; background: #0f1012; border-top: 1px solid var(--line);
 }
 .bottomnav button { position: relative; display: grid; place-items: center; gap: 0; border: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; padding: 8px 0; }

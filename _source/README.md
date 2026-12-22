@@ -22,6 +22,17 @@ As páginas antigas do site (início, orçamento, cadastro) continuam vindo do b
 5. **Enviar rastreio ao cliente** abre o WhatsApp do cliente com o link pronto.
 6. Durante a entrega o APK envia a posição a cada ~10 s (serviço em primeiro plano, funciona com a tela desligada).
 
+## Aba Fixo (extras em restaurante) — `web/app/fixo/`
+
+- Entrar no fixo: nome do restaurante + "precisa devolver a comanda?".
+- **Foto da comanda** → leitor de texto do Google (ML Kit via Play Services, no celular) → `parse.js` acha rua, número, bairro, complemento, total, dinheiro/cartão/pago e troco → tela de conferência.
+- Pagamento: maquininha (valor), dinheiro (valor + troco para) ou já pago.
+- **Sair para entregar**: testa todas as ordens (até 8 pedidos) com tempos reais de moto (OSRM) e escolhe o menor tempo total incluindo a volta; começa pela mais perta. Dá para trocar a ordem com as setas.
+- Abrir GPS usa o endereço escrito (Google Maps/Waze acham o número melhor que o OpenStreetMap).
+- Aviso de chegada: notificação de alarme do Android (funciona com o Maps aberto). Se o mapa tem o número → avisa a ~120 m da casa; se não → avisa ao **entrar na rua** do cliente.
+- Ao entregar a última: GPS automático de volta ao ponto onde a foto da comanda foi tirada (o restaurante) + resumo de dinheiro/maquininha/comandas a devolver.
+- Tudo fica só no celular (localStorage), não usa o Firebase.
+
 ## Dados no Firestore
 
 - `deliveries/{protocolo}` — dados completos (somente admin / celular aprovado). Campos novos: `stage`, `stageTimes`, `trackingToken`, `routeGeometry`, `photos`. O campo antigo `status` continua sendo atualizado (Novo / Em andamento / Finalizado / Cancelado).

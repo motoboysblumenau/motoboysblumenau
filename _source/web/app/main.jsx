@@ -15,6 +15,7 @@ import {
   openGps, share, getMyPosition, startPositionWatch, onPosition, syncLiveTracking,
   deviceModel, appVersion, requestPermissions, navApp, setNavApp, isNative,
 } from './native.js';
+import { FixoTab } from './fixo/Fixo.jsx';
 
 /* ---------- Sessão: login automático do aparelho ---------- */
 function useDeviceSession() {
@@ -65,6 +66,7 @@ function useRouter() {
   const back = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
   useEffect(() => {
     window.__mbBack = () => {
+      if (window.__mbFixoBack?.()) return true;
       if (stack.length > 1) { back(); return true; }
       return false;
     };
@@ -105,6 +107,7 @@ function Pending({ device }) {
 const TABS = [
   { id: 'ativas', label: 'Em rota', icon: '🏍️' },
   { id: 'novos', label: 'Novos', icon: '📥' },
+  { id: 'fixo', label: 'Fixo', icon: '🍔' },
   { id: 'historico', label: 'Histórico', icon: '🗂️' },
   { id: 'ajustes', label: 'Ajustes', icon: '⚙️' },
 ];
@@ -207,13 +210,14 @@ function Workspace({ user }) {
       ) : null}
 
       <main class="pad list">
-        {list === null ? <div class="center"><div class="spin" /></div> : null}
+        {tab === 'fixo' ? <FixoTab position={position} /> : null}
+        {list === null && tab !== 'fixo' ? <div class="center"><div class="spin" /></div> : null}
         {tab === 'ajustes' ? <Settings user={user} /> : null}
-        {list && tab !== 'ajustes' && !groups[tab].length ? <Empty tab={tab} /> : null}
-        {list && tab !== 'ajustes' ? groups[tab].map((d) => <DeliveryCard key={d.id} d={d} onOpen={(id) => router.push({ screen: 'detail', id })} />) : null}
+        {list && groups[tab] && !groups[tab].length ? <Empty tab={tab} /> : null}
+        {list && groups[tab] ? groups[tab].map((d) => <DeliveryCard key={d.id} d={d} onOpen={(id) => router.push({ screen: 'detail', id })} />) : null}
       </main>
 
-      {tab !== 'ajustes' ? <button class="fab" onClick={() => router.push({ screen: 'new' })}>＋ Nova entrega</button> : null}
+      {tab !== 'ajustes' && tab !== 'fixo' ? <button class="fab" onClick={() => router.push({ screen: 'new' })}>＋ Nova entrega</button> : null}
 
       <nav class="bottomnav">
         {TABS.map((t) => (
