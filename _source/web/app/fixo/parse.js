@@ -16,7 +16,19 @@ export function moneyToNumber(s) {
 }
 
 function clean(line) {
-  return line.replace(/\s+/g, ' ').replace(/[|_*#=]{2,}/g, ' ').trim();
+  return line
+    .replace(/\s+/g, ' ')
+    .replace(/[|_*#=~-]{2,}/g, ' ')
+    .replace(/^[^\p{L}\p{N}(]+/u, '') // sujeira de leitura no começo da linha ("|. Complemento")
+    .replace(/\s[|:=;]+(?=\s|$)/g, '') // sinais soltos (" : ", " | ")
+    .replace(/\s*[-–][.,:;]+/g, ' -') // "89 -. Centro" → "89 - Centro"
+    .replace(/([,.])[.,]+/g, '$1') // ",." → ","
+    .replace(/[.,;:]+(?=\s+[-–]\s)/g, '') // "Blumenau. - SC"
+    .replace(/\s+[.,:;]+(?=\s|$)/g, '') // pontos soltos
+    .replace(/(?:\s+[A-Za-z]){2,}\s*$/, '') // letras soltas no fim ("Blumenau E E")
+    .replace(/^(r|av|al|tv|rod)[:,;]\s*/i, '$1. ') // "R: São Paulo" → "R. São Paulo"
+    .replace(/[\s\-–.,:;|=]+$/, '') // sujeira no fim
+    .trim();
 }
 
 function valueAfter(lines, re) {
@@ -55,14 +67,16 @@ export function parseComanda(raw) {
   }
 
   if (addrLine) {
-    let a = addrLine.replace(STREET, (m) => m); // mantém tipo de logradouro
+    let a = addrLine.replace(/^(r|av|al|tv|rod)[:,;]\s*/i, '$1. ');
     // número: ", 123" / " nº 123" / " n 123" / " 123 -"
     const num = a.match(/(?:,|\s)\s*(?:n[ºo°.]?\s*)?(\d{1,6}[a-z]?)\b(?!\s*(?:km|m\b))/i);
     if (num) out.number = num[1];
     const parts = a.split(/\s+[-–]\s+|,\s*/).map((s) => s.trim()).filter(Boolean);
     out.street = (parts[0] || a).replace(/\s*(?:n[ºo°.]?\s*)?\d{1,6}[a-z]?\s*$/i, '').trim();
     // o resto (sem o número) costuma ser bairro / complemento / cidade
-    const tail = parts.slice(1).map((p) => p.replace(/^(?:n[ºo°.]?\s*)?\d{1,6}[a-z]?\b\s*/i, '').trim()).filter(Boolean);
+    const tail = parts.slice(1)
+      .map((p) => p.replace(/^(?:n[ºo°.]?\s*)?\d{1,6}[a-z]?\b\s*/i, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})]+$/gu, '').trim())
+      .filter((p) => /\p{L}{2,}/u.test(p));
     for (const p of tail) {
       if (/^(ap|apto|apartamento|bloco|bl|casa|sala|fundos|torre|lote|cond)/i.test(p)) out.complement = out.complement || p;
       else if (/\b(sc|santa catarina)\b|\b\d{5}-?\d{3}\b/i.test(p)) out.city = out.city || p.replace(/\b\d{5}-?\d{3}\b/, '').replace(/[\/-]\s*sc\b/i, '').trim();
@@ -101,10 +115,10 @@ export function parseComanda(raw) {
   out.total = pick(/(a\s+pagar|a\s+receber|a\s+cobrar|cobrar\s+do\s+cliente|valor\s+a\s+)/i) ?? pick(/\btotal\b/i) ?? pick(/^\s*valor\b/i);
 
   /* ---------- Pagamento ---------- */
-  const text = lines.join('\n').toLowerCase();
+  const text = lines.join('\n').toLowerCase().replace(/[:;|=]/g, ' ').replace(/[ \t]+/g, ' ');
   const troco = text.match(/troco\s*(?:para|pra|p\/|p\.)?\s*:?\s*(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*(?:,\d{2})?|\d+(?:[.,]\d{2})?)/i);
   if (troco) out.changeFor = moneyToNumber(troco[1].includes(',') || troco[1].includes('.') ? troco[1] : `${troco[1]},00`);
-  if (/(pago\s+(online|pelo\s+app|no\s+app|via)|j[aá]\s+pago|pagamento\s+online|pago\s+com\s+pix|pix\s*[-–(]?\s*pago|pedido\s+pago)/i.test(text)) out.payment = 'pago';
+  if (/(pago\s+(online|pelo\s+app|no\s+app|via)|j[aá]\s+pago|pagamento\s+online|pago\s+com\s+pix|pix\s*[-–(]?\s*pago|pedido\s+pago|n[aã]o\s+cobr)/i.test(text)) out.payment = 'pago';
   else if (/dinheiro|esp[eé]cie|troco/i.test(text)) out.payment = 'dinheiro';
   else if (/cart[aã]o|cr[eé]dito|d[eé]bito|maquin|m[aá]quina|\bpos\b|vale.?refei|voucher|ticket|sodexo|alelo|vr\b/i.test(text)) out.payment = 'maquininha';
   else if (/\bpix\b/i.test(text)) out.payment = 'pix';

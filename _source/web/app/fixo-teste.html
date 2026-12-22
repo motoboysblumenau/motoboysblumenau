@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fixo · prévia</title>
+  <style>
+    .amostras { position: sticky; top: 0; z-index: 30; display: flex; gap: 6px; padding: 8px 12px; background: #2a1f00; border-bottom: 1px solid #5a4500; font: 600 12px system-ui; color: #f5e31a; align-items: center; flex-wrap: wrap; }
+    .amostras button { border: 1px solid #f5e31a; background: transparent; color: #f5e31a; border-radius: 8px; padding: 5px 8px; font: 600 12px system-ui; }
+    .amostras button.on { background: #f5e31a; color: #111; }
+  </style>
+</head>
+<body>
+<div class="amostras" id="amostras">
+  <span>Prévia · comanda de exemplo:</span>
+  <button data-f="comanda-1-ifood.jpg">1 iFood/dinheiro</button>
+  <button data-f="comanda-2-cartao.jpg">2 Cartão</button>
+  <button data-f="comanda-3-pago.jpg">3 Pago</button>
+</div>
+<div id="root"></div>
+<script type="module">
+  // ---- Só da prévia no PC: no celular a leitura é feita pelo Google (ML Kit) ----
+  import Tesseract from 'tesseract.js';
+  let worker = null;
+  window.MBNative = {
+    recognizeText: async (dataUrl, id) => {
+      try {
+        worker = worker || await Tesseract.createWorker('por');
+        const { data } = await worker.recognize(dataUrl);
+        window.__mbOcrDone(id, data.text, '');
+      } catch (e) { window.__mbOcrDone(id, '', String(e.message || e)); }
+    },
+  };
+
+  // Botões de exemplo: a próxima "foto" vira a comanda escolhida (sem escolher, abre o seletor de arquivo do PC)
+  let nextFile = null;
+  document.querySelectorAll('#amostras button').forEach((b) => b.addEventListener('click', async () => {
+    document.querySelectorAll('#amostras button').forEach((x) => x.classList.toggle('on', x === b));
+    const blob = await (await fetch(`./fixo-amostras/${b.dataset.f}`)).blob();
+    nextFile = new File([blob], b.dataset.f, { type: 'image/jpeg' });
+  }));
+  const click = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function () {
+    if (this.type === 'file' && nextFile) {
+      const dt = new DataTransfer(); dt.items.add(nextFile); this.files = dt.files; nextFile = null;
+      document.querySelectorAll('#amostras button').forEach((x) => x.classList.remove('on'));
+      setTimeout(() => this.dispatchEvent(new Event('change')), 50);
+      return;
+    }
+    return click.call(this);
+  };
+
+  const [{ render, h }, { useEffect, useState }, , , { Toaster }, { FixoTab }] = await Promise.all([
+    import('preact'), import('preact/hooks'), import('@shared/theme.css'), import('./app.css'),
+    import('@shared/components.jsx'), import('./fixo/Fixo.jsx'),
+  ]);
+  function T() {
+    const [pos, setPos] = useState(null);
+    useEffect(() => { window.__setPos = setPos; }, []);
+    return h('div', { class: 'screen' }, h('main', { class: 'pad list' }, h(FixoTab, { position: pos })), h(Toaster));
+  }
+  render(h(T), document.getElementById('root'));
+</script>
+</body>
+</html>
